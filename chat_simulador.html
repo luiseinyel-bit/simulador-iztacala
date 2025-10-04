@@ -1,0 +1,219 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Simulador Paciente FES Iztacala</title>
+    <!-- Carga de Tailwind CSS para estilos modernos y responsivos -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #f0f4f8; /* Color de fondo suave */
+        }
+        #chat-container {
+            max-width: 768px;
+            margin: 0 auto;
+            height: 90vh; /* Altura de la ventana */
+            display: flex;
+            flex-direction: column;
+            border-radius: 1rem;
+            box-shadow: 0 10px 20px rgba(0, 0, 0, 0.1);
+            overflow: hidden;
+            background-color: white;
+        }
+        #messages {
+            flex-grow: 1;
+            padding: 1rem;
+            overflow-y: auto;
+            scroll-behavior: smooth;
+        }
+        .message-box {
+            max-width: 80%;
+            margin-bottom: 0.75rem;
+            padding: 0.5rem 1rem;
+            border-radius: 0.75rem;
+            position: relative;
+        }
+        .user-message {
+            background-color: #3b82f6; /* Azul UNAM */
+            color: white;
+            margin-left: auto;
+            border-top-right-radius: 0;
+        }
+        .ai-message {
+            background-color: #e5e7eb; /* Gris claro para el Paciente */
+            color: #1f2937;
+            margin-right: auto;
+            border-top-left-radius: 0;
+        }
+        .system-message {
+            background-color: #fef3c7; /* Amarillo suave para mensajes del sistema */
+            color: #92400e;
+            text-align: center;
+            font-weight: 600;
+            padding: 0.5rem;
+            margin-bottom: 1rem;
+            border-radius: 0.5rem;
+        }
+        .loading {
+            width: 1rem;
+            height: 1rem;
+            border: 3px solid rgba(255, 255, 255, 0.3);
+            border-radius: 50%;
+            border-top-color: white;
+            animation: spin 1s ease-in-out infinite;
+            display: inline-block;
+            margin-left: 0.5rem;
+        }
+        @keyframes spin {
+            to { transform: rotate(360deg); }
+        }
+    </style>
+</head>
+<body class="p-4 sm:p-6">
+
+    <div id="chat-container">
+        <!-- Encabezado del chat -->
+        <header class="bg-gray-800 p-4 text-white text-center rounded-t-xl">
+            <h1 class="text-xl font-bold">Simulador de Paciente - FES Iztacala</h1>
+            <p class="text-sm text-gray-400">Modelo de Interrogatorio Clínico (Gemini API)</p>
+        </header>
+
+        <!-- Contenedor de mensajes -->
+        <div id="messages" class="space-y-4">
+            <div id="status-message" class="system-message">
+                Conectando...
+            </div>
+            <!-- Los mensajes del chat se insertarán aquí -->
+        </div>
+
+        <!-- Formulario de entrada -->
+        <div class="p-4 border-t border-gray-200">
+            <div id="error-box" class="hidden p-2 mb-2 text-sm text-red-700 bg-red-100 rounded-lg"></div>
+            <div class="flex space-x-3">
+                <input type="text" id="user-input" placeholder="Escribe tu pregunta o 'Consulta Finalizada'"
+                       class="flex-1 p-3 border border-gray-300 rounded-xl focus:ring-blue-500 focus:border-blue-500 transition duration-150"
+                       onkeydown="if (event.key === 'Enter') sendMessage()">
+                <button onclick="sendMessage()" id="send-button"
+                        class="bg-blue-600 hover:bg-blue-700 text-white font-semibold py-3 px-4 rounded-xl shadow-lg transition duration-150 disabled:bg-gray-400">
+                    Enviar
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // 🚀 URL de tu Webhook de Make.com ya integrada
+        const WEBHOOK_URL = 'https://hook.us2.make.com/9592yzl2aj34x1qlckbrl2w2l15ba9cb'; 
+        
+        const messagesContainer = document.getElementById('messages');
+        const userInput = document.getElementById('user-input');
+        const sendButton = document.getElementById('send-button');
+        const statusMessage = document.getElementById('status-message');
+        const errorBox = document.getElementById('error-box');
+
+        let isTyping = false;
+
+        // Función para mostrar mensajes en el chat
+        function displayMessage(text, sender, isInitial = false) {
+            const messageElement = document.createElement('div');
+            messageElement.classList.add('message-box');
+            
+            if (sender === 'user') {
+                messageElement.classList.add('user-message');
+                messageElement.innerHTML = `**Tú (Doctor/a):** ${text}`;
+            } else if (sender === 'ai') {
+                messageElement.classList.add('ai-message');
+                
+                // Si la IA detecta la frase de finalización, deshabilitamos la entrada y cambiamos el encabezado.
+                if (text.includes('Consulta Finalizada.')) {
+                    // Reemplazamos la frase clave por un encabezado de sistema llamativo.
+                    const reportText = text.replace('Consulta Finalizada.', '<span class="text-red-600 font-bold">¡CONSULTA FINALIZADA!</span>');
+                    messageElement.innerHTML = `**REPORTE DEL INSTRUCTOR:** <br><br> ${reportText}`;
+                    
+                    // Deshabilitar entrada
+                    userInput.disabled = true;
+                    sendButton.disabled = true;
+                    statusMessage.textContent = 'El caso ha sido evaluado. Lee tu reporte de instructor arriba.';
+                    statusMessage.classList.add('bg-red-200', 'text-red-900');
+                } else {
+                    messageElement.innerHTML = `**Paciente (Mariana R.):** ${text}`;
+                }
+            }
+            
+            messagesContainer.appendChild(messageElement);
+            // Scroll automático al último mensaje
+            messagesContainer.scrollTop = messagesContainer.scrollHeight;
+        }
+
+        // Función para mostrar el indicador de carga
+        function showLoading(show) {
+            isTyping = show;
+            userInput.disabled = show;
+            sendButton.disabled = show;
+            sendButton.innerHTML = show ? 'Enviando... <span class="loading"></span>' : 'Enviar';
+            
+            if (show && !userInput.disabled) { // Solo mostrar estado de 'respondiendo' si no está deshabilitado
+                statusMessage.textContent = 'El paciente está respondiendo...';
+                statusMessage.classList.add('bg-yellow-100', 'text-yellow-800');
+                statusMessage.classList.remove('bg-green-100', 'text-green-800', 'bg-red-200', 'text-red-900');
+            } else if (!userInput.disabled) {
+                statusMessage.textContent = 'En espera de tu siguiente pregunta.';
+                statusMessage.classList.add('bg-green-100', 'text-green-800');
+                statusMessage.classList.remove('bg-yellow-100', 'text-yellow-800');
+            }
+        }
+        
+        function showError(message) {
+            errorBox.textContent = message;
+            errorBox.classList.remove('hidden');
+        }
+
+        async function sendMessage() {
+            if (isTyping || userInput.disabled) return;
+            
+            const message = userInput.value.trim();
+            if (message === '') return;
+
+            // 1. Mostrar mensaje del usuario
+            displayMessage(message, 'user');
+            userInput.value = '';
+            showLoading(true);
+            errorBox.classList.add('hidden');
+
+            try {
+                // 2. Enviar la petición al Webhook de Make.com
+                const response = await fetch(WEBHOOK_URL, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ data: message })
+                });
+
+                if (!response.ok) {
+                    throw new Error(`Error HTTP: ${response.status} ${response.statusText}`);
+                }
+
+                // 3. Recibir la respuesta (Texto plano)
+                const aiResponse = await response.text();
+                
+                // 4. Mostrar la respuesta de la IA
+                displayMessage(aiResponse, 'ai');
+
+            } catch (error) {
+                console.error('Error al conectar con Make.com:', error);
+                showError("⚠️ Error al conectar o recibir respuesta. Asegúrate que tu flujo de Make.com esté ACTIVO (ON).");
+            } finally {
+                showLoading(false);
+            }
+        }
+
+        // Mensaje inicial al cargar la página
+        window.onload = () => {
+            statusMessage.textContent = '¡Simulador listo! Comienza el interrogatorio clínico.';
+            showLoading(false);
+        };
+    </script>
+</body>
+</html>
